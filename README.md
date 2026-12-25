@@ -8,18 +8,43 @@ I built it in 2022 as my A-Level Computer Science project.
 
 ## Results
 
-The network is compared with the effective liquid drop model (ELDM), an established physics model. The score is the standard deviation from experiment, σ, in log₁₀(seconds). Lower is better.
+**On nuclides it has not seen, the network is about as accurate as the ELDM**, the effective liquid drop model, which is an established physics model of alpha decay. It does not beat it.
 
-| Model | σ |
+| Model | σ (lower is better) |
 |---|---|
-| Network, on nuclides it has not seen | 0.580 (0.549 to 0.629 over 10 repeats) |
+| Network | 0.580 (0.549 to 0.629 over 10 repeats) |
 | ELDM | 0.572 |
-
-**The network matches the ELDM but does not beat it.** It learns only from the data, with no decay physics built in. A σ of 0.58 means predictions are typically within a factor of about 4, for half-lives that span nine orders of magnitude.
+| Linear fit to Z, N and Q | 0.593 |
+| Always guessing the average half-life | 1.957 |
 
 ![Predicted against measured half-lives for the network and the ELDM](results/predicted_vs_measured.png)
 
-The network's score comes from 5-fold cross-validation: every nuclide is predicted by a network trained without it. The whole process is repeated 10 times with different random splits. The plot shows the repeat closest to the average.
+Each point is one nuclide, and a perfect prediction sits on the line. The plot shows the network's most typical repeat.
+
+### What σ means
+
+The measured half-lives run from about 2 microseconds to over an hour, so the models predict log₁₀ of the half-life instead of the half-life itself. σ is the typical size of the error in that logarithm. An error of 1 means the prediction is wrong by a factor of 10, and 0.58 means a factor of about 4.
+
+| Predictions within | Network | ELDM |
+|---|---|---|
+| a factor of 2 | 40% | 35% |
+| a factor of 5 | 79% | 75% |
+| a factor of 10 | 91% | 95% |
+
+The network is close slightly more often, but it also makes more large misses. σ squares the errors, so those misses cancel out the advantage.
+
+### How it was tested
+
+The data is split into five parts. A network is trained on four of them and predicts the fifth, and this is done for each part in turn, so every nuclide is predicted by a network that never saw it. This is repeated 10 times with different random splits and starting weights. The score moves by more between repeats than the gap between the network and the ELDM, so that gap is too small to mean anything.
+
+### Why it stops there
+
+- **Most of the pattern is simple.** Half-life depends mainly on the decay energy Q and the proton number Z: more energy means faster decay, and more protons mean a higher barrier for the alpha particle to escape through. On a log scale this is close to a straight line, so even a linear fit scores 0.593. The network has little left to find.
+- **It cannot tell odd from even.** Unpaired protons or neutrons slow alpha decay down, but no input says whether Z and N are odd or even. The network's predictions average about 2.6 times too long when both are even, and about half the true value when both are odd. The ELDM leaves this effect out too, and errs in the same directions.
+- **Both models miss on the same nuclides.** Their errors have a correlation of 0.79. For example, both predict a half-life for Bi-187 that is far too short. This suggests the missing information is in the inputs, not in the network.
+- **There is not much data.** Each network learns from only 120 nuclides.
+
+The clearest next step is to add inputs for whether Z and N are odd or even, as Freitas and Clark did. Run `python -m half_lives.analyse` to reproduce the numbers in this section.
 
 ### Correction to the 2022 write-up
 
@@ -48,6 +73,7 @@ Run every command from this folder:
 | `python -m half_lives.gui` | Opens the app |
 | `python -m half_lives.predictor 118 176 11.81` | Predicts one half-life from Z, N and Q in MeV |
 | `python -m half_lives.evaluate` | Repeats the comparison above (about 5 minutes on 2 cores) |
+| `python -m half_lives.analyse` | Breaks down the results, as explained above |
 | `python scripts/plot_results.py` | Redraws the plot |
 | `python -m half_lives.train` | Retrains the network the app uses |
 | `python scripts/build_dataset.py` | Rebuilds the dataset from the source tables |
