@@ -2,7 +2,7 @@
 
     python -m half_lives.analyse
 
-Reads results/cross_validation.csv, which evaluate.py writes.
+Reads the two files of predictions in results/, which evaluate.py writes.
 """
 
 import csv
@@ -10,10 +10,10 @@ import csv
 import numpy as np
 
 from .data import Data
-from .evaluate import FOLDS, RESULTS, deviation, split_folds
+from .evaluate import FOLDS, RESULTS, RESULTS_WITHOUT_ODD_EVEN, deviation, split_folds
 
 
-def load_predictions(path=RESULTS):
+def load_predictions(path):
     """Held-out network predictions, one row per repeat."""
     with open(path, newline="") as file:
         rows = list(csv.DictReader(file))
@@ -35,38 +35,63 @@ def cross_validate_linear(inputs, targets, repeats):
     return np.mean(scores)
 
 
+def average_deviation(predictions, measured):
+    return np.mean([deviation(predicted, measured) for predicted in predictions])
+
+
+def difference_interval(predictions, others, measured, samples=5000):
+    """95% bootstrap interval, over nuclides, for the difference in deviation."""
+    rng = np.random.default_rng(0)
+    differences = []
+    for _ in range(samples):
+        chosen = rng.integers(0, len(measured), len(measured))
+        differences.append(average_deviation(predictions[:, chosen], measured[chosen])
+                           - average_deviation(others[:, chosen], measured[chosen]))
+    return np.percentile(differences, [2.5, 97.5])
+
+
 def main():
     data = Data()
     measured = data.log_half_life
-    predictions = load_predictions()
-    network_errors = predictions - measured
-    eldm_errors = data.log_eldm - measured
-    repeats = len(predictions)
+    network = load_predictions(RESULTS)
+    without = load_predictions(RESULTS_WITHOUT_ODD_EVEN)
+    eldm = data.log_eldm[np.newaxis]
+    models = (("network", network), ("without odd/even", without), ("ELDM", eldm))
+
+    basic = np.column_stack([data.Z, data.N, data.Q])
+    odd_even = np.column_stack([data.Z % 2, data.N % 2])
+    fits = (("Linear fit to Z, N, Q, odd/even", np.column_stack([basic, odd_even])),
+            ("Linear fit to Z, N, Q", basic),
+            ("ELDM with a linear odd/even fix", np.column_stack([data.log_eldm, odd_even])),
+            ("Always the average", np.empty((len(data), 0))))
 
     print("Deviation on unseen nuclides")
-    print(f"  Network                {np.mean([deviation(p, measured) for p in predictions]):.3f}")
-    print(f"  ELDM                   {deviation(data.log_eldm, measured):.3f}")
-    linear = cross_validate_linear(np.column_stack([data.Z, data.N, data.Q]), measured, repeats)
-    print(f"  Linear fit to Z, N, Q  {linear:.3f}")
-    average = cross_validate_linear(np.empty((len(data), 0)), measured, repeats)
-    print(f"  Always the average     {average:.3f}")
+    print(f"  {'Network':32} {average_deviation(network, measured):.3f}")
+    print(f"  {'Network without odd/even inputs':32} {average_deviation(without, measured):.3f}")
+    print(f"  {'ELDM':32} {average_deviation(eldm, measured):.3f}")
+    for name, inputs in fits:
+        print(f"  {name:32} {cross_validate_linear(inputs, measured, len(network)):.3f}")
+
+    print("\nDifference in deviation, 95% interval (negative favours the network)")
+    for name, others in models[1:]:
+        low, high = difference_interval(network, others, measured)
+        print(f"  Network against {name:17} {low:+.3f} to {high:+.3f}")
 
     print("\nShare of predictions within a factor of the measured half-life")
     for factor in (2, 5, 10):
-        network = np.mean(np.abs(network_errors) < np.log10(factor))
-        eldm = np.mean(np.abs(eldm_errors) < np.log10(factor))
-        print(f"  {factor:2}  network {network:.0%}, ELDM {eldm:.0%}")
+        shares = [f"{name} {np.mean(np.abs(p - measured) < np.log10(factor)):.0%}" for name, p in models]
+        print(f"  {factor:2}  {', '.join(shares)}")
 
-    correlation = np.mean([np.corrcoef(e, eldm_errors)[0, 1] for e in network_errors])
+    correlation = np.mean([np.corrcoef(p - measured, eldm[0] - measured)[0, 1] for p in network])
     print(f"\nCorrelation between the network's errors and the ELDM's: {correlation:.2f}")
 
     print("\nAverage error in log10(seconds); positive means predicted too long")
     odd_Z, odd_N = data.Z % 2 == 1, data.N % 2 == 1
-    for name, group in (("even Z, even N", ~odd_Z & ~odd_N),
-                        ("one odd", odd_Z != odd_N),
-                        ("odd Z, odd N", odd_Z & odd_N)):
-        print(f"  {name:15} {group.sum():3} nuclides  "
-              f"network {network_errors[:, group].mean():+.2f}, ELDM {eldm_errors[group].mean():+.2f}")
+    for group_name, group in (("even Z, even N", ~odd_Z & ~odd_N),
+                              ("one odd", odd_Z != odd_N),
+                              ("odd Z, odd N", odd_Z & odd_N)):
+        errors = [f"{name} {np.mean((p - measured)[:, group]):+.2f}" for name, p in models]
+        print(f"  {group_name:15} {group.sum():3} nuclides  {', '.join(errors)}")
 
 
 if __name__ == "__main__":

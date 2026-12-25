@@ -1,4 +1,4 @@
-"""The nuclide dataset and the six input features built from it."""
+"""The nuclide dataset and the eight input features built from it."""
 
 import csv
 from pathlib import Path
@@ -17,7 +17,11 @@ def distance_to_magic(number, magic_numbers):
 
 
 def make_features(Z, N, Q):
-    """Network inputs for one nuclide: Z, N, A, Q (MeV), Z distance, N distance."""
+    """Network inputs for one nuclide.
+
+    Z, N, A, Q (MeV), distance from Z and from N to a magic number, and whether
+    Z and N are odd (1) or even (0).
+    """
     return np.array([
         Z,
         N,
@@ -25,6 +29,8 @@ def make_features(Z, N, Q):
         Q,
         distance_to_magic(Z, MAGIC_PROTONS),
         distance_to_magic(N, MAGIC_NEUTRONS),
+        Z % 2,
+        N % 2,
     ], dtype=float)
 
 

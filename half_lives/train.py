@@ -7,14 +7,14 @@ them. See evaluate.py for its accuracy on unseen nuclides.
 """
 
 from .data import Data
-from .evaluate import EPOCHS, STRUCTURE
+from .evaluate import EPOCHS, HIDDEN_LAYERS, INPUTS
 from .network import Network
 from .predictor import MODEL
 
 
 def main():
     data = Data()
-    network = Network(STRUCTURE, rng=0)
+    network = Network([INPUTS, *HIDDEN_LAYERS, 1], rng=0)
     print(f"Training on {len(data)} nuclides for {EPOCHS} epochs...")
     network.train(data.features, data.log_half_life, EPOCHS)
     network.save(MODEL)

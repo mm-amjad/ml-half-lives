@@ -14,7 +14,7 @@ def sigmoid_prime(x):
 class Network:
     """Sigmoid hidden layers and a linear output, trained one example at a time.
 
-    structure is the number of neurons in each layer, e.g. [6, 16, 20, 20, 16, 1].
+    structure is the number of neurons in each layer, e.g. [8, 16, 20, 20, 16, 1].
     """
 
     def __init__(self, structure, learning_rate=0.01, rng=None):

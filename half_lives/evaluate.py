@@ -5,6 +5,9 @@
 Uses repeated 5-fold cross-validation. Each nuclide is predicted by a network
 trained without it, so every score below is on unseen data. The predictions are
 written to results/cross_validation.csv.
+
+Add --without-odd-even to leave out the two odd/even inputs. Those predictions
+are written to results/cross_validation_without_odd_even.csv.
 """
 
 import argparse
@@ -17,10 +20,13 @@ import numpy as np
 from .data import Data
 from .network import Network
 
-STRUCTURE = [6, 16, 20, 20, 16, 1]
+HIDDEN_LAYERS = [16, 20, 20, 16]
+INPUTS = 8  # the last two are the odd/even inputs
 EPOCHS = 1000
 FOLDS = 5
-RESULTS = Path(__file__).resolve().parent.parent / "results" / "cross_validation.csv"
+RESULTS_FOLDER = Path(__file__).resolve().parent.parent / "results"
+RESULTS = RESULTS_FOLDER / "cross_validation.csv"
+RESULTS_WITHOUT_ODD_EVEN = RESULTS_FOLDER / "cross_validation_without_odd_even.csv"
 
 
 def deviation(predicted, measured):
@@ -35,28 +41,29 @@ def split_folds(size, folds, rng):
 
 def predict_held_out(job):
     """Train on everything outside one fold, then predict that fold."""
-    repeat, fold, epochs = job
+    repeat, fold, epochs, inputs = job
     data = Data()
+    features = data.features[:, :inputs]
     folds = split_folds(len(data), FOLDS, np.random.default_rng(repeat))
     held_out = folds[fold]
     training = np.concatenate([f for i, f in enumerate(folds) if i != fold])
 
-    network = Network(STRUCTURE, rng=[repeat, fold])
-    network.train(data.features[training], data.log_half_life[training], epochs)
-    return repeat, held_out, network.predict(data.features[held_out])
+    network = Network([inputs, *HIDDEN_LAYERS, 1], rng=[repeat, fold])
+    network.train(features[training], data.log_half_life[training], epochs)
+    return repeat, held_out, network.predict(features[held_out])
 
 
-def cross_validate(repeats, epochs=EPOCHS):
+def cross_validate(repeats, epochs=EPOCHS, inputs=INPUTS):
     """Held-out predictions, one row per repeat and one column per nuclide."""
     predictions = np.full((repeats, len(Data())), np.nan)
-    jobs = [(r, f, epochs) for r in range(repeats) for f in range(FOLDS)]
+    jobs = [(r, f, epochs, inputs) for r in range(repeats) for f in range(FOLDS)]
     with ProcessPoolExecutor() as pool:
         for repeat, held_out, predicted in pool.map(predict_held_out, jobs):
             predictions[repeat, held_out] = predicted
     return predictions
 
 
-def save_predictions(data, predictions, path=RESULTS):
+def save_predictions(data, predictions, path):
     path.parent.mkdir(exist_ok=True)
     with open(path, "w", newline="") as file:
         writer = csv.writer(file, lineterminator="\n")
@@ -71,11 +78,14 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("--repeats", type=int, default=10)
     parser.add_argument("--epochs", type=int, default=EPOCHS)
+    parser.add_argument("--without-odd-even", action="store_true")
     args = parser.parse_args()
 
     data = Data()
-    predictions = cross_validate(args.repeats, args.epochs)
-    save_predictions(data, predictions)
+    inputs = INPUTS - 2 if args.without_odd_even else INPUTS
+    predictions = cross_validate(args.repeats, args.epochs, inputs)
+    path = RESULTS_WITHOUT_ODD_EVEN if args.without_odd_even else RESULTS
+    save_predictions(data, predictions, path)
 
     scores = [deviation(row, data.log_half_life) for row in predictions]
     eldm = deviation(data.log_eldm, data.log_half_life)

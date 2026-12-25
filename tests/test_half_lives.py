@@ -6,7 +6,7 @@ import numpy as np
 import pytest
 
 from half_lives.data import DATABASE, Data, make_features
-from half_lives.evaluate import deviation, split_folds
+from half_lives.evaluate import HIDDEN_LAYERS, INPUTS, deviation, split_folds
 from half_lives.network import Network
 from half_lives.predictor import format_half_life, outside_training_range, predict
 
@@ -28,9 +28,12 @@ def test_dataset_matches_source_tables():
 
 def test_features():
     # Pb-208 is doubly magic
-    assert make_features(82, 126, 5.0).tolist() == [82, 126, 208, 5.0, 0, 0]
+    assert make_features(82, 126, 5.0).tolist() == [82, 126, 208, 5.0, 0, 0, 0, 0]
     # N = 176 is 8 away from the magic number 184
-    assert make_features(118, 176, 11.81).tolist() == [118, 176, 294, 11.81, 8, 8]
+    assert make_features(118, 176, 11.81).tolist() == [118, 176, 294, 11.81, 8, 8, 0, 0]
+
+    # Bi-187 has odd Z and even N
+    assert make_features(83, 104, 7.778).tolist()[-2:] == [1, 0]
 
 
 def test_backpropagation_matches_numerical_gradient():
@@ -55,7 +58,7 @@ def test_backpropagation_matches_numerical_gradient():
 
 def test_training_reduces_the_error():
     data = Data()
-    network = Network([6, 16, 20, 20, 16, 1], rng=0)
+    network = Network([INPUTS, *HIDDEN_LAYERS, 1], rng=0)
     network.fit_normalisation(data.features)
     before = deviation(network.predict(data.features), data.log_half_life)
     network.train(data.features, data.log_half_life, epochs=5)
@@ -64,7 +67,7 @@ def test_training_reduces_the_error():
 
 def test_saved_network_predicts_the_same(tmp_path):
     data = Data()
-    network = Network([6, 8, 1], rng=0)
+    network = Network([INPUTS, 8, 1], rng=0)
     network.fit_normalisation(data.features)
     network.save(tmp_path / "model.npz")
     loaded = Network.load(tmp_path / "model.npz")
